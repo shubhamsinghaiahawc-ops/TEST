@@ -1,16 +1,12 @@
 // src/App.jsx
 import React, { useState } from "react";
-import {
-  ControlBar,
-  LiveKitRoom,
-  VideoConference,
-} from "@livekit/components-react";
+import { LiveKitRoom, VideoConference } from "@livekit/components-react";
 import axios from "axios";
-import "@livekit/components-styles";
+import "@livekit/components-styles"; // LiveKit default theme
 
 export default function App() {
-  const [token, setToken] = useState();
-  const [roomName, setRoomName] = useState("poc-room");
+  const [token, setToken] = useState(null);
+  const [roomName, setRoomName] = useState("test");
 
   const serverUrl = import.meta.env.VITE_LIVEKIT_URL;
 
@@ -35,47 +31,43 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen bg-gray-900 flex items-center justify-center text-white overflow-hidden">
+    <div className="h-screen bg-gray-900 text-white overflow-hidden">
       {!token ? (
-        <div className="bg-gray-800 p-8 rounded-2xl shadow-xl w-full max-w-sm border border-gray-700">
-          <h2 className="text-2xl font-bold text-center mb-6">
-            Join Video Call
-          </h2>
-          <input
-            type="text"
-            value={roomName}
-            onChange={(e) => setRoomName(e.target.value)}
-            placeholder="Enter room name"
-            className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg 
+        <div className="h-full flex items-center justify-center">
+          <div className="bg-gray-800 p-8 rounded-2xl shadow-xl w-full max-w-sm border border-gray-700">
+            <h2 className="text-2xl font-bold text-center mb-6">
+              Join Video Call
+            </h2>
+            <input
+              type="text"
+              value={roomName}
+              onChange={(e) => setRoomName(e.target.value)}
+              placeholder="Enter room name"
+              className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg 
                        focus:ring-2 focus:ring-blue-500 outline-none mb-4 text-white placeholder-gray-400"
-          />
-          <button
-            onClick={join}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium transition-colors"
-          >
-            Join Room
-          </button>
+            />
+            <button
+              onClick={join}
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium transition-colors"
+            >
+              Join Room
+            </button>
+          </div>
         </div>
       ) : (
-        <div className="w-full h-full">
-          <LiveKitRoom
-            token={token}
-            serverUrl={serverUrl}
-            connect
-            audio
-            video
-            className="w-full h-full"
-          >
-            <VideoConference />
-
-            {/* Bottom control bar with chat toggle */}
-            <ControlBar
-              variation="minimal"
-              saveUserChoices
-              controls={{ chat: true }}
-            />
-          </LiveKitRoom>
-        </div>
+        <LiveKitRoom
+          token={token}
+          serverUrl={serverUrl}
+          connect
+          audio
+          video
+          data-lk-theme="default"
+          style={{ height: "100%", width: "100%" }}
+        >
+          {/* VideoConference already includes the ControlBar and Chat,
+              wired up with the required LayoutContextProvider. */}
+          <VideoConference />
+        </LiveKitRoom>
       )}
     </div>
   );
