@@ -1,23 +1,32 @@
 // src/App.jsx
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { LiveKitRoom, VideoConference } from "@livekit/components-react";
 import axios from "axios";
-import "@livekit/components-styles"; // LiveKit default theme
+import "@livekit/components-styles";
 
 export default function App() {
   const [token, setToken] = useState(null);
   const [roomName, setRoomName] = useState("test");
+  const [username, setUsername] = useState("");
+  const [role, setRole] = useState("student"); // "student" | "main_lecturer"
 
   const serverUrl = import.meta.env.VITE_LIVEKIT_URL;
+
+  const canAutoEnableAudio = role === "main_lecturer";
+  const canAutoEnableVideo = role === "main_lecturer";
 
   async function join() {
     try {
       const resp = await axios.post("http://localhost:4000/token", {
+        identity: username || undefined,
+        name: username || undefined,
         room: roomName,
+        role,
       });
       setToken(resp.data.token);
     } catch (e) {
       console.error(e);
+      alert(e?.response?.data?.error || e.message);
     }
   }
 
@@ -38,14 +47,35 @@ export default function App() {
             <h2 className="text-2xl font-bold text-center mb-6">
               Join Video Call
             </h2>
+
+            <label className="block text-sm mb-1">Room name</label>
             <input
               type="text"
               value={roomName}
               onChange={(e) => setRoomName(e.target.value)}
               placeholder="Enter room name"
-              className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg 
-                       focus:ring-2 focus:ring-blue-500 outline-none mb-4 text-white placeholder-gray-400"
+              className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none mb-4 text-white placeholder-gray-400"
             />
+
+            <label className="block text-sm mb-1">Your name</label>
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="e.g. Alex"
+              className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none mb-4 text-white placeholder-gray-400"
+            />
+
+            <label className="block text-sm mb-1">Role</label>
+            <select
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none mb-6 text-white"
+            >
+              <option value="student">Student (view-only)</option>
+              <option value="main_lecturer">Main lecturer (full access)</option>
+            </select>
+
             <button
               onClick={join}
               className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium transition-colors"
@@ -59,13 +89,13 @@ export default function App() {
           token={token}
           serverUrl={serverUrl}
           connect
-          audio
-          video
+          // Avoid permission popups for students:
+          audio={canAutoEnableAudio}
+          video={canAutoEnableVideo}
           data-lk-theme="default"
           style={{ height: "100%", width: "100%" }}
         >
-          {/* VideoConference already includes the ControlBar and Chat,
-              wired up with the required LayoutContextProvider. */}
+          {/* VideoConference includes Layout + ControlBar + Chat wired correctly. */}
           <VideoConference />
         </LiveKitRoom>
       )}
