@@ -35,7 +35,7 @@ function grantForRole(role) {
         roomJoin: true,
         canSubscribe: true,
         canPublish: false, // no mic/cam/screen share
-        canPublishData: false, // set to true if you want students to send chat
+        canPublishData: true, // set to true if you want students to send chat
         canPublishSources: [], // redundant with canPublish: false, but explicit
       };
   }
