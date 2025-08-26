@@ -1,0 +1,51 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enum for user roles
+enum Role {
+  main_lecturer
+  student
+}
+
+// ADD THIS NEW ENUM for meeting types
+enum MeetingType {
+  LECTURE  // The original webinar-style
+  STANDARD // Google Meet-style where everyone can talk
+}
+
+model User {
+  id        String    @id @default(cuid())
+  email     String    @unique
+  name      String
+  password  String
+  role      Role      @default(student)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  // ADD THIS RELATION: A user can create many meetings
+  createdMeetings Meeting[] @relation("MeetingCreator")
+}
+
+// ADD THIS ENTIRE NEW MODEL
+model Meeting {
+  id        String      @id @default(cuid())
+  name      String      // The name of the meeting, e.g., "Physics 101"
+  type      MeetingType @default(LECTURE) // The type of meeting
+
+  // Optional fields for more details
+  class     String?
+  subject   String?
+  board     String?
+
+  createdAt DateTime @default(now())
+
+  // Relation to the user who created it
+  creatorId String
+  creator   User   @relation("MeetingCreator", fields: [creatorId], references: [id])
+}
