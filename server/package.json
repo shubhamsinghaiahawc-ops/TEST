@@ -1,27 +1,42 @@
 {
-  "name": "token-server",
+  "name": "server",
   "version": "1.0.0",
   "main": "src/server.js",
   "type": "module",
   "scripts": {
+    "start:main": "node src/server.js",
+    "start:admin": "node admin/app.js",
     "start": "nodemon src/server.js",
-    "dev": "nodemon src/server.js"
+    "dev": "concurrently \"npm run start\" \"npm run admin\"",
+    "admin:dev": "nodemon server/admin/app.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@adminjs/express": "^6.1.1",
+    "@adminjs/prisma": "^5.0.4",
+    "@apollo/client": "^4.0.3",
     "@prisma/client": "^6.14.0",
+    "adminjs": "^7.8.17",
     "bcrypt": "^6.0.0",
+    "bcryptjs": "^3.0.2",
+    "connect-pg-simple": "^10.0.0",
+    "connect-session-sequelize": "^8.0.2",
     "cors": "^2.8.5",
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
+    "express-formidable": "^1.2.0",
+    "express-session": "^1.18.2",
+    "graphql": "^16.11.0",
     "jsonwebtoken": "^9.0.2",
     "livekit-server-sdk": "^2.13.2",
-    "nodemon": "^3.1.10"
+    "nodemon": "^3.1.10",
+    "tslib": "^2.8.1"
   },
   "devDependencies": {
+    "concurrently": "^9.2.1",
     "prisma": "^6.14.0"
   }
 }
