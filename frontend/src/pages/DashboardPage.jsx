@@ -20,6 +20,7 @@ export default function DashboardPage() {
   // Fetch meetings when the component loads
   useEffect(() => {
     const fetchMeetings = async () => {
+      console.log("User info:", user);
       try {
         const response = await api.get("/meetings");
         setMeetings(response.data);
@@ -78,7 +79,7 @@ export default function DashboardPage() {
       <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-8">
         {/* Left Column: Create Meeting (Lecturers only) */}
         <div className="md:col-span-1">
-          {user?.role === "main_lecturer" && (
+          {user?.roles[0].name === "main_lecturer" && (
             <div className="w-full p-8 space-y-8 bg-gray-800 rounded-lg shadow-lg">
               <h2 className="text-2xl font-bold text-center text-white">
                 Create Meeting

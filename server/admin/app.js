@@ -38,19 +38,16 @@ const run = async () => {
         resource: { model: getModelByName("Meeting"), client: prisma },
         options: {},
       },
+      {
+        resource: { model: getModelByName("Role"), client: prisma },
+        options: {},
+      },
     ],
     rootPath: "/admin",
   });
 
   const ConnectSession = Connect(session);
-  // const sessionStore = new ConnectSession({
-  //   conObject: {
-  //     connectionString: "postgres://adminjs:@localhost:5432/adminjs",
-  //     ssl: process.env.NODE_ENV === "production",
-  //   },
-  //   tableName: "session",
-  //   createTableIfMissing: true,
-  // });
+
   const sessionStore = new ConnectSession({
     conObject: {
       connectionString:

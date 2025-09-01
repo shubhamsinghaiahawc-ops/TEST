@@ -34,21 +34,26 @@ const protect = async (req, res, next) => {
     req.headers.authorization.startsWith("Bearer")
   ) {
     try {
-      // 1. Get token from header
       token = req.headers.authorization.split(" ")[1];
-
-      // 2. Verify token
       const decoded = jwt.verify(token, JWT_SECRET);
 
-      // 3. Find user and attach to request (excluding password)
-      req.user = await prisma.user.findUnique({
+      // UPDATED: Fetch user and include their roles
+      const user = await prisma.user.findUnique({
         where: { id: decoded.id },
-        select: { id: true, name: true, email: true, role: true },
+        include: {
+          roles: {
+            select: { name: true }, // Select only the role names
+          },
+        },
       });
 
-      if (!req.user) {
+      if (!user) {
         return res.status(401).json({ error: "No user found with this token" });
       }
+
+      // Exclude password from the user object
+      const { password, ...userWithoutPassword } = user;
+      req.user = userWithoutPassword;
 
       next();
     } catch (err) {
@@ -66,7 +71,8 @@ const protect = async (req, res, next) => {
 // Auth Controller
 const authController = {
   register: async (req, res) => {
-    const { name, email, password, role } = req.body;
+    // UPDATED: Destructure new fields
+    const { name, email, password, role, class: className, board } = req.body;
 
     if (!name || !email || !password) {
       return res
@@ -83,28 +89,34 @@ const authController = {
       }
 
       const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+      const roleName = role || "student"; // Default to student
 
+      // UPDATED: Create user and connect to a role
       const user = await prisma.user.create({
         data: {
           name,
           email,
           password: hashedPassword,
-          role: role === "main_lecturer" ? "main_lecturer" : "student",
+          class: className,
+          board,
+          roles: {
+            connect: { name: roleName }, // This connects the new user to a role from the Role table
+          },
+        },
+        include: {
+          roles: { select: { name: true } },
         },
       });
 
       const token = generateToken(user.id);
+      const { password: _, ...userWithoutPassword } = user;
 
       res.status(201).json({
         token,
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-        },
+        user: userWithoutPassword,
       });
     } catch (err) {
+      console.error(err);
       res.status(500).json({ error: "Server error during registration." });
     }
   },
@@ -118,18 +130,22 @@ const authController = {
     }
 
     try {
-      const user = await prisma.user.findUnique({ where: { email } });
+      // UPDATED: Include roles on login
+      const user = await prisma.user.findUnique({
+        where: { email },
+        include: {
+          roles: {
+            select: { name: true },
+          },
+        },
+      });
 
       if (user && (await bcrypt.compare(password, user.password))) {
         const token = generateToken(user.id);
+        const { password: _, ...userWithoutPassword } = user;
         res.json({
           token,
-          user: {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-          },
+          user: userWithoutPassword,
         });
       } else {
         res.status(401).json({ error: "Invalid credentials." });
@@ -139,7 +155,6 @@ const authController = {
     }
   },
   getMe: async (req, res) => {
-    // The `protect` middleware has already found the user and attached it to req.user
     res.status(200).json(req.user);
   },
 };
@@ -154,65 +169,57 @@ const livekitController = {
       return res.status(400).json({ error: "Meeting ID is required." });
     }
 
-    // Helper to determine permissions
-    const generatePermissions = (userRole, meetingType) => {
+    // UPDATED: Logic now checks an array of roles
+    const generatePermissions = (userRoles, meetingType) => {
+      const isMainLecturer = userRoles.some((r) => r.name === "main_lecturer");
+      const isAdmin = userRoles.some((r) => r.name === "admin");
+
       if (meetingType === "STANDARD") {
         return {
-          canSubscribe: true,
           canPublish: true,
           canPublishData: true,
           canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE],
         };
       }
       if (meetingType === "LECTURE") {
-        switch (userRole) {
-          case "main_lecturer":
-            return {
-              canSubscribe: true,
-              canPublish: true,
-              canPublishData: true,
-              canPublishSources: [
-                TrackSource.CAMERA,
-                TrackSource.MICROPHONE,
-                TrackSource.SCREEN_SHARE,
-              ],
-            };
-          case "student":
-          default:
-            return {
-              canSubscribe: true,
-              canPublish: false,
-              canPublishData: true, // For chat
-            };
+        if (isMainLecturer || isAdmin) {
+          return {
+            canPublish: true,
+            canPublishData: true,
+            canPublishSources: [
+              TrackSource.CAMERA,
+              TrackSource.MICROPHONE,
+              TrackSource.SCREEN_SHARE,
+            ],
+          };
         }
+        return { canPublish: false, canPublishData: true };
       }
-      return { canSubscribe: true, canPublish: false };
+      return { canPublish: false };
     };
 
     try {
       const meeting = await prisma.meeting.findUnique({
         where: { id: meetingId },
       });
-
-      if (!meeting) {
+      if (!meeting)
         return res.status(404).json({ error: "Meeting not found." });
-      }
 
       const videoGrant = {
         room: meeting.id,
         roomJoin: true,
-        ...generatePermissions(user.role, meeting.type),
+        canSubscribe: true,
+        ...generatePermissions(user.roles, meeting.type),
       };
 
       const at = new AccessToken(API_KEY, API_SECRET, {
         identity: user.id,
         name: user.name,
-        metadata: JSON.stringify({ role: user.role }),
+        metadata: JSON.stringify({ roles: user.roles.map((r) => r.name) }),
       });
 
       at.addGrant(videoGrant);
       const token = await at.toJwt();
-
       res.json({ token });
     } catch (err) {
       console.error("Error creating token:", err);
@@ -227,26 +234,16 @@ const meetingController = {
     const { name, type, class: className, subject, board } = req.body;
     const creatorId = req.user.id;
 
-    if (!name || !type) {
+    if (!name || !type)
       return res
         .status(400)
         .json({ error: "Meeting name and type are required." });
-    }
-
-    if (type !== "LECTURE" && type !== "STANDARD") {
+    if (type !== "LECTURE" && type !== "STANDARD")
       return res.status(400).json({ error: "Invalid meeting type." });
-    }
 
     try {
       const meeting = await prisma.meeting.create({
-        data: {
-          name,
-          type,
-          class: className,
-          subject,
-          board,
-          creatorId,
-        },
+        data: { name, type, class: className, subject, board, creatorId },
       });
       res.status(201).json(meeting);
     } catch (err) {
@@ -257,9 +254,7 @@ const meetingController = {
   getAllMeetings: async (req, res) => {
     try {
       const meetings = await prisma.meeting.findMany({
-        orderBy: {
-          createdAt: "desc",
-        },
+        orderBy: { createdAt: "desc" },
       });
       res.status(200).json(meetings);
     } catch (err) {
@@ -271,31 +266,20 @@ const meetingController = {
 
 // --- Express App Setup ---
 const app = express();
-
-app.use(
-  cors({
-    origin: "http://localhost:5173", // your frontend
-    credentials: true,
-  })
-);
-
+app.use(cors({ origin: "http://localhost:5173", credentials: true }));
 app.use(express.json());
 
 // --- Routes ---
-
-// Auth Routes
 const authRouter = express.Router();
 authRouter.post("/register", authController.register);
 authRouter.post("/login", authController.login);
 authRouter.get("/me", protect, authController.getMe);
 app.use("/api/auth", authRouter);
 
-// LiveKit Routes
 const livekitRouter = express.Router();
 livekitRouter.post("/token", protect, livekitController.generateToken);
 app.use("/api/livekit", livekitRouter);
 
-// Meeting Routes
 const meetingRouter = express.Router();
 meetingRouter.post("/", protect, meetingController.createMeeting);
 meetingRouter.get("/", protect, meetingController.getAllMeetings);

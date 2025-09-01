@@ -1,3 +1,6 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,45 +10,36 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Enum for user roles
-enum Role {
-  main_lecturer
-  student
-}
-
-// ADD THIS NEW ENUM for meeting types
-enum MeetingType {
-  LECTURE  // The original webinar-style
-  STANDARD // Google Meet-style where everyone can talk
-}
-
 model User {
   id        String    @id @default(cuid())
-  email     String    @unique
   name      String
+  email     String    @unique
   password  String
-  role      Role      @default(student)
+  class     String? // New optional field
+  board     String? // New optional field
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
-
-  // ADD THIS RELATION: A user can create many meetings
-  createdMeetings Meeting[] @relation("MeetingCreator")
+  meetings  Meeting[]
+  roles     Role[] // Many-to-many relation with Role
 }
 
-// ADD THIS ENTIRE NEW MODEL
-model Meeting {
-  id        String      @id @default(cuid())
-  name      String      // The name of the meeting, e.g., "Physics 101"
-  type      MeetingType @default(LECTURE) // The type of meeting
+model Role {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  users User[] // Many-to-many relation with User
+}
 
-  // Optional fields for more details
+// The UserRole table is implicitly created by Prisma for the many-to-many relationship.
+
+model Meeting {
+  id        String   @id @default(cuid())
+  name      String
+  type      String // "LECTURE" or "STANDARD"
   class     String?
   subject   String?
   board     String?
-
-  createdAt DateTime @default(now())
-
-  // Relation to the user who created it
+  creator   User     @relation(fields: [creatorId], references: [id])
   creatorId String
-  creator   User   @relation("MeetingCreator", fields: [creatorId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
