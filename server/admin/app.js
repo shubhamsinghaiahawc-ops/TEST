@@ -38,9 +38,17 @@ const run = async () => {
         resource: { model: getModelByName("Meeting"), client: prisma },
         options: {},
       },
+      // THIS LINE WAS MISSING. ADD IT BACK IN.
       {
         resource: { model: getModelByName("Role"), client: prisma },
         options: {},
+      },
+      {
+        resource: { model: getModelByName("UserRole"), client: prisma },
+        options: {
+          // You can customize the list to be more readable
+          listProperties: ["user.email", "role.name", "assignedAt"],
+        },
       },
     ],
     rootPath: "/admin",
@@ -83,9 +91,7 @@ const run = async () => {
     }
   );
 
-  // const router = AdminJSExpress.buildRouter(admin);
   app.use(admin.options.rootPath, adminRouter);
-  // app.use(admin.options.rootPath, router);
 
   app.listen(PORT, () => {
     console.log(

@@ -37,12 +37,16 @@ const protect = async (req, res, next) => {
       token = req.headers.authorization.split(" ")[1];
       const decoded = jwt.verify(token, JWT_SECRET);
 
-      // UPDATED: Fetch user and include their roles
+      // UPDATED: Fetch user and include their roles via the new UserRole model
       const user = await prisma.user.findUnique({
         where: { id: decoded.id },
         include: {
           roles: {
-            select: { name: true }, // Select only the role names
+            select: {
+              role: {
+                select: { name: true },
+              },
+            },
           },
         },
       });
@@ -51,12 +55,18 @@ const protect = async (req, res, next) => {
         return res.status(401).json({ error: "No user found with this token" });
       }
 
-      // Exclude password from the user object
       const { password, ...userWithoutPassword } = user;
-      req.user = userWithoutPassword;
+      // Simplify the roles structure for the frontend
+      const simplifiedUser = {
+        ...userWithoutPassword,
+        roles: user.roles.map((userRole) => userRole.role),
+      };
+
+      req.user = simplifiedUser;
 
       next();
     } catch (err) {
+      console.error(err);
       return res.status(401).json({ error: "Not authorized, token failed" });
     }
   }
@@ -71,7 +81,6 @@ const protect = async (req, res, next) => {
 // Auth Controller
 const authController = {
   register: async (req, res) => {
-    // UPDATED: Destructure new fields
     const { name, email, password, role, class: className, board } = req.body;
 
     if (!name || !email || !password) {
@@ -89,9 +98,16 @@ const authController = {
       }
 
       const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
-      const roleName = role || "student"; // Default to student
+      const roleName = role || "student";
 
-      // UPDATED: Create user and connect to a role
+      const userRole = await prisma.role.findUnique({
+        where: { name: roleName },
+      });
+      if (!userRole) {
+        return res.status(400).json({ error: `Role '${roleName}' not found.` });
+      }
+
+      // MAJOR UPDATE: Create the User and the UserRole entry in one transaction
       const user = await prisma.user.create({
         data: {
           name,
@@ -100,20 +116,35 @@ const authController = {
           class: className,
           board,
           roles: {
-            connect: { name: roleName }, // This connects the new user to a role from the Role table
+            create: [
+              {
+                roleId: userRole.id,
+              },
+            ],
           },
         },
         include: {
-          roles: { select: { name: true } },
+          roles: {
+            select: {
+              role: {
+                select: { name: true },
+              },
+            },
+          },
         },
       });
 
       const token = generateToken(user.id);
+
       const { password: _, ...userWithoutPassword } = user;
+      const simplifiedUser = {
+        ...userWithoutPassword,
+        roles: user.roles.map((ur) => ur.role),
+      };
 
       res.status(201).json({
         token,
-        user: userWithoutPassword,
+        user: simplifiedUser,
       });
     } catch (err) {
       console.error(err);
@@ -130,12 +161,15 @@ const authController = {
     }
 
     try {
-      // UPDATED: Include roles on login
       const user = await prisma.user.findUnique({
         where: { email },
         include: {
           roles: {
-            select: { name: true },
+            select: {
+              role: {
+                select: { name: true },
+              },
+            },
           },
         },
       });
@@ -143,9 +177,13 @@ const authController = {
       if (user && (await bcrypt.compare(password, user.password))) {
         const token = generateToken(user.id);
         const { password: _, ...userWithoutPassword } = user;
+        const simplifiedUser = {
+          ...userWithoutPassword,
+          roles: user.roles.map((ur) => ur.role),
+        };
         res.json({
           token,
-          user: userWithoutPassword,
+          user: simplifiedUser,
         });
       } else {
         res.status(401).json({ error: "Invalid credentials." });
@@ -169,7 +207,6 @@ const livekitController = {
       return res.status(400).json({ error: "Meeting ID is required." });
     }
 
-    // UPDATED: Logic now checks an array of roles
     const generatePermissions = (userRoles, meetingType) => {
       const isMainLecturer = userRoles.some((r) => r.name === "main_lecturer");
       const isAdmin = userRoles.some((r) => r.name === "admin");
@@ -228,7 +265,7 @@ const livekitController = {
   },
 };
 
-// Meeting Controller
+// Meeting Controller is unchanged and can remain as is...
 const meetingController = {
   createMeeting: async (req, res) => {
     const { name, type, class: className, subject, board } = req.body;

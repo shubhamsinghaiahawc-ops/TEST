@@ -11,25 +11,34 @@ datasource db {
 }
 
 model User {
-  id        String    @id @default(cuid())
+  id        String     @id @default(cuid())
   name      String
-  email     String    @unique
+  email     String     @unique
   password  String
-  class     String? // New optional field
-  board     String? // New optional field
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  class     String?
+  board     String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
   meetings  Meeting[]
-  roles     Role[] // Many-to-many relation with Role
+  roles     UserRole[] // Relation now goes through the UserRole model
 }
 
 model Role {
-  id    Int    @id @default(autoincrement())
-  name  String @unique
-  users User[] // Many-to-many relation with User
+  id    Int        @id @default(autoincrement())
+  name  String     @unique
+  users UserRole[] // Relation now goes through the UserRole model
 }
 
-// The UserRole table is implicitly created by Prisma for the many-to-many relationship.
+// THIS IS OUR NEW EXPLICIT JOIN TABLE MODEL
+model UserRole {
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  role      Role     @relation(fields: [roleId], references: [id])
+  roleId    Int
+  assignedAt DateTime @default(now())
+
+  @@id([userId, roleId]) // Defines a composite primary key
+}
 
 model Meeting {
   id        String   @id @default(cuid())
@@ -43,3 +52,4 @@ model Meeting {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
