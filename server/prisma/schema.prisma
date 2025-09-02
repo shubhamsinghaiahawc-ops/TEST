@@ -20,24 +20,26 @@ model User {
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   meetings  Meeting[]
-  roles     UserRole[] // Relation now goes through the UserRole model
+  roles     UserRole[]
 }
 
 model Role {
   id    Int        @id @default(autoincrement())
   name  String     @unique
-  users UserRole[] // Relation now goes through the UserRole model
+  users UserRole[]
 }
 
-// THIS IS OUR NEW EXPLICIT JOIN TABLE MODEL
 model UserRole {
-  user      User     @relation(fields: [userId], references: [id])
-  userId    String
-  role      Role     @relation(fields: [roleId], references: [id])
-  roleId    Int
+  // Add this line to create a single, unique ID that AdminJS can use.
+  id         String   @id @default(cuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  role       Role     @relation(fields: [roleId], references: [id])
+  roleId     Int
   assignedAt DateTime @default(now())
 
-  @@id([userId, roleId]) // Defines a composite primary key
+  // Change @@id to @@unique to prevent a user from having the same role twice.
+  @@unique([userId, roleId])
 }
 
 model Meeting {

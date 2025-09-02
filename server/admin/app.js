@@ -32,22 +32,28 @@ const run = async () => {
     resources: [
       {
         resource: { model: getModelByName("User"), client: prisma },
-        options: {},
+        options: {
+          // This tells AdminJS to use the 'email' field as the title for any linked user.
+          titleProperty: "name",
+        },
       },
       {
         resource: { model: getModelByName("Meeting"), client: prisma },
         options: {},
       },
-      // THIS LINE WAS MISSING. ADD IT BACK IN.
       {
         resource: { model: getModelByName("Role"), client: prisma },
-        options: {},
+        options: {
+          // This tells AdminJS to use the 'name' field as the title for any linked role.
+          titleProperty: "name",
+        },
       },
       {
         resource: { model: getModelByName("UserRole"), client: prisma },
         options: {
-          // You can customize the list to be more readable
-          listProperties: ["user.email", "role.name", "assignedAt"],
+          // CORRECTED: Use the relation fields ('user', 'role') instead of the foreign keys.
+          // AdminJS will use the `titleProperty` from the related resources to display the correct information.
+          listProperties: ["id", "user", "role", "assignedAt"],
         },
       },
     ],
