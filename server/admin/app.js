@@ -5,19 +5,45 @@ import { Database, Resource, getModelByName } from "@adminjs/prisma";
 import { PrismaClient } from "@prisma/client";
 import Connect from "connect-pg-simple";
 import session from "express-session";
+import bcrypt from "bcrypt"; // Import bcrypt
 
 const PORT = process.env.ADMIN_PORT || 3001;
 const prisma = new PrismaClient();
 
-const DEFAULT_ADMIN = {
-  email: "admin@example.com",
-  password: "password",
-};
-
+// CORRECTED: This function now fetches roles correctly
 const authenticate = async (email, password) => {
-  if (email === DEFAULT_ADMIN.email && password === DEFAULT_ADMIN.password) {
-    return Promise.resolve(DEFAULT_ADMIN);
+  // The Prisma query now correctly fetches the nested role name
+  const user = await prisma.user.findUnique({
+    where: { email },
+    include: {
+      roles: {
+        // This is the UserRole[] relation
+        select: {
+          role: {
+            // This is the Role relation within UserRole
+            select: {
+              name: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (user) {
+    const isPasswordCorrect = await bcrypt.compare(password, user.password);
+    // The check now looks at the nested role name
+    const isAdmin = user.roles.some(
+      (userRole) => userRole.role.name === "admin"
+    );
+
+    if (isPasswordCorrect && isAdmin) {
+      // Return a plain object, excluding the password
+      const { password: _, ...adminUser } = user;
+      return adminUser;
+    }
   }
+
   return null;
 };
 
@@ -33,8 +59,7 @@ const run = async () => {
       {
         resource: { model: getModelByName("User"), client: prisma },
         options: {
-          // This tells AdminJS to use the 'email' field as the title for any linked user.
-          titleProperty: "name",
+          titleProperty: "email",
         },
       },
       {
@@ -44,15 +69,12 @@ const run = async () => {
       {
         resource: { model: getModelByName("Role"), client: prisma },
         options: {
-          // This tells AdminJS to use the 'name' field as the title for any linked role.
           titleProperty: "name",
         },
       },
       {
         resource: { model: getModelByName("UserRole"), client: prisma },
         options: {
-          // CORRECTED: Use the relation fields ('user', 'role') instead of the foreign keys.
-          // AdminJS will use the `titleProperty` from the related resources to display the correct information.
           listProperties: ["id", "user", "role", "assignedAt"],
         },
       },
