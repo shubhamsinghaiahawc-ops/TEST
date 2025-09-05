@@ -5,22 +5,18 @@ import { Database, Resource, getModelByName } from "@adminjs/prisma";
 import { PrismaClient } from "@prisma/client";
 import Connect from "connect-pg-simple";
 import session from "express-session";
-import bcrypt from "bcrypt"; // Import bcrypt
+import bcrypt from "bcrypt";
 
 const PORT = process.env.ADMIN_PORT || 3001;
 const prisma = new PrismaClient();
 
-// CORRECTED: This function now fetches roles correctly
 const authenticate = async (email, password) => {
-  // The Prisma query now correctly fetches the nested role name
   const user = await prisma.user.findUnique({
     where: { email },
     include: {
       roles: {
-        // This is the UserRole[] relation
         select: {
           role: {
-            // This is the Role relation within UserRole
             select: {
               name: true,
             },
@@ -32,13 +28,11 @@ const authenticate = async (email, password) => {
 
   if (user) {
     const isPasswordCorrect = await bcrypt.compare(password, user.password);
-    // The check now looks at the nested role name
     const isAdmin = user.roles.some(
       (userRole) => userRole.role.name === "admin"
     );
 
     if (isPasswordCorrect && isAdmin) {
-      // Return a plain object, excluding the password
       const { password: _, ...adminUser } = user;
       return adminUser;
     }
@@ -53,7 +47,7 @@ AdminJS.registerAdapter({ Database, Resource });
 const run = async () => {
   const app = express();
 
-  // Attach Prisma models
+  // Attach Prisma models to AdminJS
   const admin = new AdminJS({
     resources: [
       {
@@ -76,6 +70,14 @@ const run = async () => {
         resource: { model: getModelByName("UserRole"), client: prisma },
         options: {
           listProperties: ["id", "user", "role", "assignedAt"],
+        },
+      },
+      // --- NEWLY ADDED PARTICIPANT MODEL ---
+      {
+        resource: { model: getModelByName("Participant"), client: prisma },
+        options: {
+          // Customize which fields are shown in the list view
+          listProperties: ["id", "meeting", "user", "createdAt"],
         },
       },
     ],

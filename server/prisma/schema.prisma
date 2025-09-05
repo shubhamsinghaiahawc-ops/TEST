@@ -11,16 +11,18 @@ datasource db {
 }
 
 model User {
-  id        String     @id @default(cuid())
-  name      String
-  email     String     @unique
-  password  String
-  class     String?
-  board     String?
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  meetings  Meeting[]
-  roles     UserRole[]
+  id              String        @id @default(cuid())
+  name            String
+  email           String        @unique
+  password        String
+  class           String?
+  board           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  createdMeetings Meeting[]
+  roles           UserRole[]
+  participations  Participant[]
 }
 
 model Role {
@@ -30,7 +32,6 @@ model Role {
 }
 
 model UserRole {
-  // Add this line to create a single, unique ID that AdminJS can use.
   id         String   @id @default(cuid())
   user       User     @relation(fields: [userId], references: [id])
   userId     String
@@ -38,20 +39,35 @@ model UserRole {
   roleId     Int
   assignedAt DateTime @default(now())
 
-  // Change @@id to @@unique to prevent a user from having the same role twice.
   @@unique([userId, roleId])
 }
 
 model Meeting {
+  id           String        @id @default(cuid())
+  name         String
+  type         String // "LECTURE" or "STANDARD"
+  class        String?
+  subject      String?
+  board        String?
+  creator      User          @relation(fields: [creatorId], references: [id])
+  creatorId    String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  
+  participants Participant[]
+}
+
+// Explicit join table for participants in a meeting
+model Participant {
   id        String   @id @default(cuid())
-  name      String
-  type      String // "LECTURE" or "STANDARD"
-  class     String?
-  subject   String?
-  board     String?
-  creator   User     @relation(fields: [creatorId], references: [id])
-  creatorId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meetingId String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // A user can only be a participant in a meeting once
+  @@unique([meetingId, userId])
 }
 
