@@ -27,7 +27,7 @@ function App() {
           }
         />
         <Route
-          path="/room/:meetingId"
+          path="/room/:meetingId/:userId"
           element={
             <ProtectedRoute>
               <MeetingRoom />

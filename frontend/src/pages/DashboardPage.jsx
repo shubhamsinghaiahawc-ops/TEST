@@ -156,7 +156,9 @@ export default function DashboardPage() {
                         </p>
                       </div>
                       <button
-                        onClick={() => navigate(`/room/${meeting.id}`)}
+                        onClick={() =>
+                          navigate(`/room/${meeting.id}/${user.id}`)
+                        }
                         className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700"
                       >
                         Join
