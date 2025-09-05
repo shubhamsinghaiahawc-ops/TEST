@@ -169,16 +169,8 @@ const livekitController = {
       return res.status(400).json({ error: "Meeting ID is required." });
     }
     try {
-      const meeting = await prisma.meeting.findUnique({
-        where: { id: meetingId },
-      });
-      if (!meeting) {
-        return res.status(440).json({ error: "Meeting not found." });
-      }
-
-      // --- UPDATED ACCESS CHECK ---
-      // Verify user is the creator OR is in the Participant table for this meeting
-      const isCreator = meeting.creatorId === user.id;
+      // --- 1. SIMPLIFIED SECURITY CHECK ---
+      // We only need to check if a Participant record exists for this user and meeting.
       const participantRecord = await prisma.participant.findUnique({
         where: {
           meetingId_userId: {
@@ -186,28 +178,37 @@ const livekitController = {
             userId: user.id,
           },
         },
+        // We also need the meeting type for permissions later
+        include: {
+          meeting: {
+            select: { type: true },
+          },
+        },
       });
 
-      if (!isCreator && !participantRecord) {
+      // If no record is found, the user is not authorized.
+      if (!participantRecord) {
         return res
           .status(403)
           .json({ error: "You are not authorized to join this meeting." });
       }
-      // --- END OF UPDATED ACCESS CHECK ---
+      // --- END OF SIMPLIFIED CHECK ---
 
-      const generatePermissions = (userRoles, meetingType) => {
+      const meetingType = participantRecord.meeting.type;
+
+      const generatePermissions = (userRoles, type) => {
         const isMainLecturer = userRoles.some(
           (r) => r.name === "main_lecturer"
         );
         const isAdmin = userRoles.some((r) => r.name === "admin");
-        if (meetingType === "STANDARD") {
+        if (type === "STANDARD") {
           return {
             canPublish: true,
             canPublishData: true,
             canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE],
           };
         }
-        if (meetingType === "LECTURE") {
+        if (type === "LECTURE") {
           if (isMainLecturer || isAdmin) {
             return {
               canPublish: true,
@@ -225,10 +226,10 @@ const livekitController = {
       };
 
       const videoGrant = {
-        room: meeting.id,
+        room: meetingId,
         roomJoin: true,
         canSubscribe: true,
-        ...generatePermissions(user.roles, meeting.type),
+        ...generatePermissions(user.roles, meetingType),
       };
       const at = new AccessToken(API_KEY, API_SECRET, {
         identity: user.id,
@@ -251,7 +252,7 @@ const livekitController = {
 
 const meetingController = {
   createMeeting: async (req, res) => {
-    const { name, type, allowedUserIds } = req.body;
+    const { name, type, allowedUserIds = [] } = req.body; // Default to empty array
     const creatorId = req.user.id;
     if (!name || !type) {
       return res
@@ -259,11 +260,14 @@ const meetingController = {
         .json({ error: "Meeting name and type are required." });
     }
 
-    // --- UPDATED LOGIC ---
-    // Use a transaction to safely create the meeting and its participants together
+    // --- 2. UPDATED LOGIC TO INCLUDE CREATOR ---
+    // Create a Set to automatically handle duplicates, and add the creator's ID.
+    const participantIds = new Set(allowedUserIds);
+    participantIds.add(creatorId);
+    // --- END OF UPDATE ---
+
     try {
       const newMeeting = await prisma.$transaction(async (tx) => {
-        // 1. Create the meeting itself
         const meeting = await tx.meeting.create({
           data: {
             name,
@@ -272,15 +276,13 @@ const meetingController = {
           },
         });
 
-        // 2. Create the participant records for all selected users
-        if (allowedUserIds && allowedUserIds.length > 0) {
-          await tx.participant.createMany({
-            data: allowedUserIds.map((userId) => ({
-              meetingId: meeting.id,
-              userId: userId,
-            })),
-          });
-        }
+        // Create participant records for all unique IDs (including the creator)
+        await tx.participant.createMany({
+          data: Array.from(participantIds).map((userId) => ({
+            meetingId: meeting.id,
+            userId: userId,
+          })),
+        });
         return meeting;
       });
       res.status(201).json(newMeeting);
@@ -290,16 +292,12 @@ const meetingController = {
     }
   },
   getAllMeetings: async (req, res) => {
-    // --- UPDATED LOGIC ---
-    // Fetch meetings where the user is either the creator OR has an entry
-    // in the participants list for that meeting.
+    // --- 3. SIMPLIFIED LOGIC ---
+    // We only need to find meetings where the user is listed as a participant.
     try {
       const meetings = await prisma.meeting.findMany({
         where: {
-          OR: [
-            { creatorId: req.user.id },
-            { participants: { some: { userId: req.user.id } } },
-          ],
+          participants: { some: { userId: req.user.id } },
         },
         orderBy: { createdAt: "desc" },
       });
@@ -314,9 +312,15 @@ const meetingController = {
 const userController = {
   getAllUsers: async (req, res) => {
     try {
-      // This logic remains the same, it just provides a list of students.
+      // Filter out the current user (lecturer) from the list of students to invite
       const users = await prisma.user.findMany({
-        where: { roles: { some: { role: { name: "student" } } } },
+        where: {
+          AND: [
+            { roles: { some: { role: { name: { not: "main_lecturer" } } } } },
+            { roles: { some: { role: { name: { not: "admin" } } } } },
+            { id: { not: req.user.id } }, // Exclude the lecturer themselves
+          ],
+        },
         select: { id: true, name: true, email: true },
       });
       res.status(200).json(users);
