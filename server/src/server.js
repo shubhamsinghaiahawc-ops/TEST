@@ -37,7 +37,6 @@ const protect = async (req, res, next) => {
       token = req.headers.authorization.split(" ")[1];
       const decoded = jwt.verify(token, JWT_SECRET);
 
-      // UPDATED: Fetch user and include their roles via the new UserRole model
       const user = await prisma.user.findUnique({
         where: { id: decoded.id },
         include: {
@@ -56,14 +55,12 @@ const protect = async (req, res, next) => {
       }
 
       const { password, ...userWithoutPassword } = user;
-      // Simplify the roles structure for the frontend
       const simplifiedUser = {
         ...userWithoutPassword,
         roles: user.roles.map((userRole) => userRole.role),
       };
 
       req.user = simplifiedUser;
-
       next();
     } catch (err) {
       console.error(err);
@@ -73,6 +70,53 @@ const protect = async (req, res, next) => {
 
   if (!token) {
     return res.status(401).json({ error: "Not authorized, no token" });
+  }
+};
+
+// NEW: Middleware to protect routes using a token from the query string
+const protectFromQuery = async (req, res, next) => {
+  let token;
+
+  if (req.query.token) {
+    try {
+      token = req.query.token;
+      const decoded = jwt.verify(token, JWT_SECRET);
+
+      const user = await prisma.user.findUnique({
+        where: { id: decoded.id },
+        include: {
+          roles: {
+            select: {
+              role: {
+                select: { name: true },
+              },
+            },
+          },
+        },
+      });
+
+      if (!user) {
+        return res.status(401).json({ error: "No user found with this token" });
+      }
+
+      const { password, ...userWithoutPassword } = user;
+      const simplifiedUser = {
+        ...userWithoutPassword,
+        roles: user.roles.map((userRole) => userRole.role),
+      };
+
+      req.user = simplifiedUser;
+      next();
+    } catch (err) {
+      console.error(err);
+      return res.status(401).json({ error: "Not authorized, token failed" });
+    }
+  }
+
+  if (!token) {
+    return res
+      .status(401)
+      .json({ error: "Not authorized, no token provided in query" });
   }
 };
 
@@ -107,7 +151,6 @@ const authController = {
         return res.status(400).json({ error: `Role '${roleName}' not found.` });
       }
 
-      // MAJOR UPDATE: Create the User and the UserRole entry in one transaction
       const user = await prisma.user.create({
         data: {
           name,
@@ -199,6 +242,7 @@ const authController = {
 
 // LiveKit Controller
 const livekitController = {
+  // Original function for logged-in users in the main app
   generateToken: async (req, res) => {
     const user = req.user;
     const { meetingId } = req.body;
@@ -263,9 +307,71 @@ const livekitController = {
       res.status(500).json({ error: err?.message || "Server error" });
     }
   },
+
+  // NEW: Controller to generate a token from a URL
+  generateTokenFromUrl: async (req, res) => {
+    const user = req.user; // User is attached by 'protectFromQuery' middleware
+    const { meetingId } = req.params; // Get meetingId from URL params
+
+    const generatePermissions = (userRoles, meetingType) => {
+      const isMainLecturer = userRoles.some((r) => r.name === "main_lecturer");
+      const isAdmin = userRoles.some((r) => r.name === "admin");
+
+      if (meetingType === "STANDARD") {
+        return {
+          canPublish: true,
+          canPublishData: true,
+          canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE],
+        };
+      }
+      if (meetingType === "LECTURE") {
+        if (isMainLecturer || isAdmin) {
+          return {
+            canPublish: true,
+            canPublishData: true,
+            canPublishSources: [
+              TrackSource.CAMERA,
+              TrackSource.MICROPHONE,
+              TrackSource.SCREEN_SHARE,
+            ],
+          };
+        }
+        return { canPublish: false, canPublishData: true };
+      }
+      return { canPublish: false };
+    };
+
+    try {
+      const meeting = await prisma.meeting.findUnique({
+        where: { id: meetingId },
+      });
+      if (!meeting)
+        return res.status(404).json({ error: "Meeting not found." });
+
+      const videoGrant = {
+        room: meeting.id,
+        roomJoin: true,
+        canSubscribe: true,
+        ...generatePermissions(user.roles, meeting.type),
+      };
+
+      const at = new AccessToken(API_KEY, API_SECRET, {
+        identity: user.id,
+        name: user.name,
+        metadata: JSON.stringify({ roles: user.roles.map((r) => r.name) }),
+      });
+
+      at.addGrant(videoGrant);
+      const token = await at.toJwt();
+      res.json({ token });
+    } catch (err) {
+      console.error("Error creating token:", err);
+      res.status(500).json({ error: err?.message || "Server error" });
+    }
+  },
 };
 
-// Meeting Controller is unchanged and can remain as is...
+// Meeting Controller
 const meetingController = {
   createMeeting: async (req, res) => {
     const { name, type, class: className, subject, board } = req.body;
@@ -314,7 +420,14 @@ authRouter.get("/me", protect, authController.getMe);
 app.use("/api/auth", authRouter);
 
 const livekitRouter = express.Router();
+// Original POST route for logged-in users in your app
 livekitRouter.post("/token", protect, livekitController.generateToken);
+// NEW GET route for joining via a shareable URL
+livekitRouter.get(
+  "/join/:meetingId",
+  protectFromQuery,
+  livekitController.generateTokenFromUrl
+);
 app.use("/api/livekit", livekitRouter);
 
 const meetingRouter = express.Router();

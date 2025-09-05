@@ -4,7 +4,8 @@ import { useAuth } from "../contexts/AuthContext";
 import api from "../api";
 
 export default function DashboardPage() {
-  const { user, logout } = useAuth();
+  // We get the user's auth token directly from our context
+  const { user, logout, token } = useAuth();
   const navigate = useNavigate();
 
   // State for the meeting creation form
@@ -16,11 +17,10 @@ export default function DashboardPage() {
   // State for the list of meetings
   const [meetings, setMeetings] = useState([]);
   const [isLoadingMeetings, setIsLoadingMeetings] = useState(true);
+  const [copiedLink, setCopiedLink] = useState(null); // State for copy-to-clipboard feedback
 
-  // Fetch meetings when the component loads
   useEffect(() => {
     const fetchMeetings = async () => {
-      console.log("User info:", user);
       try {
         const response = await api.get("/meetings");
         setMeetings(response.data);
@@ -43,16 +43,23 @@ export default function DashboardPage() {
         name: meetingName,
         type: meetingType,
       });
-      // After creating, refetch the meetings to update the list
-      const updatedMeetings = await api.get("/meetings");
-      setMeetings(updatedMeetings.data);
-      // Then navigate
-      navigate(`/room/${response.data.id}`);
+      // After creating, navigate using the new URL structure
+      navigate(`/room/${response.data.id}/${token}`);
     } catch (err) {
       setError("Failed to create meeting.");
+      console.error(err);
     } finally {
       setIsCreating(false);
     }
+  };
+
+  // Function to handle copying the shareable link to the clipboard
+  const handleShareMeeting = (meetingId) => {
+    // Construct the full frontend URL that leads to our new JoinPage
+    const joinUrl = `${window.location.origin}/join/${meetingId}?token=${token}`;
+    navigator.clipboard.writeText(joinUrl);
+    setCopiedLink(meetingId); // Set which link was copied to show feedback
+    setTimeout(() => setCopiedLink(null), 2500); // Reset feedback message after 2.5 seconds
   };
 
   return (
@@ -79,13 +86,12 @@ export default function DashboardPage() {
       <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-8">
         {/* Left Column: Create Meeting (Lecturers only) */}
         <div className="md:col-span-1">
-          {user?.roles[0].name === "main_lecturer" && (
+          {user?.roles?.some((r) => r.name === "main_lecturer") && (
             <div className="w-full p-8 space-y-8 bg-gray-800 rounded-lg shadow-lg">
               <h2 className="text-2xl font-bold text-center text-white">
                 Create Meeting
               </h2>
               <form className="space-y-6" onSubmit={handleCreateMeeting}>
-                {/* --- UPDATED FORM SECTION --- */}
                 <div>
                   <label
                     htmlFor="meeting-name"
@@ -97,7 +103,7 @@ export default function DashboardPage() {
                     id="meeting-name"
                     value={meetingName}
                     onChange={(e) => setMeetingName(e.target.value)}
-                    placeholder="e.g., Weekly Sync"
+                    placeholder="e.g., Physics 101 Lecture"
                     required
                     className="w-full px-4 py-2 text-white bg-gray-700 border border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
@@ -127,7 +133,6 @@ export default function DashboardPage() {
                 >
                   {isCreating ? "Creating..." : "Create & Join"}
                 </button>
-                {/* --- END OF UPDATED SECTION --- */}
               </form>
             </div>
           )}
@@ -135,13 +140,11 @@ export default function DashboardPage() {
 
         {/* Right Column: Available Meetings */}
         <div className="md:col-span-2">
-          {/* --- MODIFIED CONTAINER --- */}
           <div className="bg-gray-800 rounded-lg shadow-lg p-6 flex flex-col max-h-[80vh]">
             <h2 className="text-2xl font-bold mb-4">Available Meetings</h2>
             {isLoadingMeetings ? (
               <p>Loading meetings...</p>
             ) : (
-              // --- MODIFIED LIST ---
               <ul className="space-y-4 overflow-y-auto pr-2">
                 {meetings.length > 0 ? (
                   meetings.map((meeting) => (
@@ -155,14 +158,28 @@ export default function DashboardPage() {
                           {meeting.type.toLowerCase()}
                         </p>
                       </div>
-                      <button
-                        onClick={() =>
-                          navigate(`/room/${meeting.id}/${user.id}`)
-                        }
-                        className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700"
-                      >
-                        Join
-                      </button>
+                      <div className="flex items-center space-x-2">
+                        {/* Share button for lecturers */}
+                        {user?.roles?.some(
+                          (r) => r.name === "main_lecturer"
+                        ) && (
+                          <button
+                            onClick={() => handleShareMeeting(meeting.id)}
+                            className="px-3 py-2 text-sm font-medium text-white bg-green-600 rounded-md hover:bg-green-700"
+                          >
+                            {copiedLink === meeting.id ? "Copied!" : "Share"}
+                          </button>
+                        )}
+                        {/* Corrected Join button */}
+                        <button
+                          onClick={() =>
+                            navigate(`/room/${meeting.id}/${token}`)
+                          }
+                          className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700"
+                        >
+                          Join
+                        </button>
+                      </div>
                     </li>
                   ))
                 ) : (
