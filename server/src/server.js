@@ -169,8 +169,6 @@ const livekitController = {
       return res.status(400).json({ error: "Meeting ID is required." });
     }
     try {
-      // --- 1. SIMPLIFIED SECURITY CHECK ---
-      // We only need to check if a Participant record exists for this user and meeting.
       const participantRecord = await prisma.participant.findUnique({
         where: {
           meetingId_userId: {
@@ -178,7 +176,6 @@ const livekitController = {
             userId: user.id,
           },
         },
-        // We also need the meeting type for permissions later
         include: {
           meeting: {
             select: { type: true },
@@ -186,13 +183,11 @@ const livekitController = {
         },
       });
 
-      // If no record is found, the user is not authorized.
       if (!participantRecord) {
         return res
           .status(403)
           .json({ error: "You are not authorized to join this meeting." });
       }
-      // --- END OF SIMPLIFIED CHECK ---
 
       const meetingType = participantRecord.meeting.type;
 
@@ -245,14 +240,13 @@ const livekitController = {
     }
   },
   generateTokenFromUrl: async (req, res) => {
-    // This function can just reuse the main token generation logic
     await livekitController.generateToken(req, res);
   },
 };
 
 const meetingController = {
   createMeeting: async (req, res) => {
-    const { name, type, allowedUserIds = [] } = req.body; // Default to empty array
+    const { name, type, allowedUserIds = [] } = req.body;
     const creatorId = req.user.id;
     if (!name || !type) {
       return res
@@ -260,11 +254,8 @@ const meetingController = {
         .json({ error: "Meeting name and type are required." });
     }
 
-    // --- 2. UPDATED LOGIC TO INCLUDE CREATOR ---
-    // Create a Set to automatically handle duplicates, and add the creator's ID.
     const participantIds = new Set(allowedUserIds);
     participantIds.add(creatorId);
-    // --- END OF UPDATE ---
 
     try {
       const newMeeting = await prisma.$transaction(async (tx) => {
@@ -276,7 +267,6 @@ const meetingController = {
           },
         });
 
-        // Create participant records for all unique IDs (including the creator)
         await tx.participant.createMany({
           data: Array.from(participantIds).map((userId) => ({
             meetingId: meeting.id,
@@ -292,8 +282,6 @@ const meetingController = {
     }
   },
   getAllMeetings: async (req, res) => {
-    // --- 3. SIMPLIFIED LOGIC ---
-    // We only need to find meetings where the user is listed as a participant.
     try {
       const meetings = await prisma.meeting.findMany({
         where: {
@@ -307,18 +295,92 @@ const meetingController = {
       res.status(500).json({ error: "Could not fetch meetings." });
     }
   },
+
+  // --- START: NEW CONTROLLER FUNCTION ---
+  addOrCheckParticipant: async (req, res) => {
+    const { meetingId } = req.params;
+    const { email } = req.body;
+    const requestorId = req.user.id;
+
+    if (!email) {
+      return res.status(400).json({ error: "User email is required." });
+    }
+
+    try {
+      // 1. Find the meeting and verify the requestor is the creator
+      const meeting = await prisma.meeting.findUnique({
+        where: { id: meetingId },
+      });
+
+      if (!meeting) {
+        return res.status(404).json({ error: "Meeting not found." });
+      }
+
+      // Authorization check: Only allow the creator to add participants
+      if (meeting.creatorId !== requestorId) {
+        return res
+          .status(403)
+          .json({ error: "Only the meeting creator can add participants." });
+      }
+
+      // 2. Find the user to be added by their email
+      const userToAdd = await prisma.user.findUnique({
+        where: { email },
+        select: { id: true }, // Only need the ID
+      });
+
+      if (!userToAdd) {
+        return res
+          .status(404)
+          .json({ error: "User with the provided email not found." });
+      }
+
+      // 3. Check if the user is already a participant
+      const existingParticipant = await prisma.participant.findUnique({
+        where: {
+          meetingId_userId: {
+            meetingId: meetingId,
+            userId: userToAdd.id,
+          },
+        },
+      });
+
+      if (existingParticipant) {
+        return res.status(200).json({
+          success: true,
+          message: "Participant already has access to the meeting.",
+        });
+      }
+
+      // 4. If not, add the new user as a participant
+      await prisma.participant.create({
+        data: {
+          meetingId: meetingId,
+          userId: userToAdd.id,
+        },
+      });
+
+      res.status(201).json({
+        success: true,
+        message: "Participant successfully added to the meeting.",
+      });
+    } catch (err) {
+      console.error("Error adding participant:", err);
+      res.status(500).json({ error: "Could not add participant." });
+    }
+  },
+  // --- END: NEW CONTROLLER FUNCTION ---
 };
 
 const userController = {
   getAllUsers: async (req, res) => {
     try {
-      // Filter out the current user (lecturer) from the list of students to invite
       const users = await prisma.user.findMany({
         where: {
           AND: [
             { roles: { some: { role: { name: { not: "main_lecturer" } } } } },
             { roles: { some: { role: { name: { not: "admin" } } } } },
-            { id: { not: req.user.id } }, // Exclude the lecturer themselves
+            { id: { not: req.user.id } },
           ],
         },
         select: { id: true, name: true, email: true },
@@ -354,12 +416,18 @@ app.use("/api/livekit", livekitRouter);
 const meetingRouter = express.Router();
 meetingRouter.post("/", protect, meetingController.createMeeting);
 meetingRouter.get("/", protect, meetingController.getAllMeetings);
+
+meetingRouter.post(
+  "/:meetingId/participants",
+  protect,
+  meetingController.addOrCheckParticipant
+);
+
 app.use("/api/meetings", meetingRouter);
 
 const userRouter = express.Router();
 userRouter.get("/", protect, userController.getAllUsers);
 app.use("/api/users", userRouter);
 
-// --- Start Server ---
 const port = process.env.PORT || 4000;
-app.listen(port, () => console.log(`✅ Server is running on port ${port}`));
+app.listen(port, () => console.log(`Server is running on port ${port}`));
