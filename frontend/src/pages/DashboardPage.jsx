@@ -13,7 +13,7 @@ export default function DashboardPage() {
 
   // State for the meeting creation form
   const [meetingName, setMeetingName] = useState("");
-  const [meetingType, setMeetingType] = useState("LECTURE");
+  const [meetingType, setMeetingType] = useState("MAIN_LECTURE"); // <-- UPDATED DEFAULT
   const [error, setError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
 
@@ -146,8 +146,9 @@ export default function DashboardPage() {
                     onChange={(e) => setMeetingType(e.target.value)}
                     className="w-full px-4 py-2 text-white bg-gray-700 border border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="LECTURE">Lecture</option>
-                    <option value="STANDARD">Standard</option>
+                    {/* --- UPDATED OPTIONS --- */}
+                    <option value="MAIN_LECTURE">Main Lecture</option>
+                    <option value="DOUBT_LECTURE">Doubt Lecture</option>
                   </select>
                 </div>
                 <div>
@@ -213,7 +214,7 @@ export default function DashboardPage() {
                       <div>
                         <p className="font-semibold">{meeting.name}</p>
                         <p className="text-sm text-gray-400 capitalize">
-                          {meeting.type.toLowerCase()}
+                          {meeting.type.toLowerCase().replace("_", " ")}
                         </p>
                       </div>
                       <div className="flex items-center space-x-2">

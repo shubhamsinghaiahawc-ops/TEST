@@ -266,14 +266,16 @@ const livekitController = {
           (r) => r.name === "main_lecturer"
         );
         const isAdmin = userRoles.some((r) => r.name === "admin");
-        if (type === "STANDARD") {
+        if (type === "DOUBT_LECTURE") {
+          // <-- RENAMED
           return {
             canPublish: true,
             canPublishData: true,
             canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE],
           };
         }
-        if (type === "LECTURE") {
+        if (type === "MAIN_LECTURE") {
+          // <-- RENAMED
           if (isMainLecturer || isAdmin) {
             return {
               canPublish: true,
