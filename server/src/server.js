@@ -5,6 +5,7 @@ import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { AccessToken, TrackSource } from "livekit-server-sdk";
+import crypto from "crypto"; // <-- Import crypto module
 
 // --- Load Environment Variables ---
 dotenv.config();
@@ -17,6 +18,75 @@ const SALT_ROUNDS = 10;
 const API_KEY = process.env.LIVEKIT_API_KEY;
 const API_SECRET = process.env.LIVEKIT_API_SECRET;
 const JWT_SECRET = process.env.JWT_SECRET;
+const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY; // <-- New Encryption Key
+
+// --- START: Environment Variable Validation ---
+if (!ENCRYPTION_KEY || ENCRYPTION_KEY.length !== 32) {
+  console.error(
+    "FATAL ERROR: ENCRYPTION_KEY is not defined or is not 32 characters long in .env file."
+  );
+  process.exit(1); // Exit the process with an error code
+}
+// --- END: Environment Variable Validation ---
+
+// --- START: NEW CRYPTO UTILITIES ---
+const ALGORITHM = "aes-256-gcm"; // <-- CORRECTED ALGORITHM NAME
+
+/**
+ * Encrypts a plaintext string.
+ * @param {string} text The plaintext to encrypt.
+ * @returns {{iv: string, content: string, tag: string}} The encrypted data object.
+ */
+const encrypt = (text) => {
+  // Generate a random 16-byte Initialization Vector (IV).
+  const iv = crypto.randomBytes(16);
+
+  // Create a new cipher instance.
+  const cipher = crypto.createCipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+
+  // Encrypt the text.
+  const encrypted = Buffer.concat([
+    cipher.update(text, "utf8"),
+    cipher.final(),
+  ]);
+
+  // Get the authentication tag. This is crucial for GCM mode.
+  const tag = cipher.getAuthTag();
+
+  // Return the IV, encrypted content, and auth tag, all as hex strings.
+  return {
+    iv: iv.toString("hex"),
+    content: encrypted.toString("hex"),
+    tag: tag.toString("hex"),
+  };
+};
+
+/**
+ * Decrypts an encrypted data object.
+ * @param {{iv: string, content: string, tag: string}} hash The encrypted data object.
+ * @returns {string} The original decrypted plaintext.
+ */
+const decrypt = (hash) => {
+  // Convert the hex-encoded parts back into buffers.
+  const iv = Buffer.from(hash.iv, "hex");
+  const tag = Buffer.from(hash.tag, "hex");
+  const encrypted = Buffer.from(hash.content, "hex");
+
+  // Create a new decipher instance.
+  const decipher = crypto.createDecipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+
+  // Set the authentication tag. If this doesn't match, decryption will fail.
+  decipher.setAuthTag(tag);
+
+  // Decrypt the content.
+  const decrypted = Buffer.concat([
+    decipher.update(encrypted),
+    decipher.final(),
+  ]);
+
+  return decrypted.toString("utf8");
+};
+// --- END: NEW CRYPTO UTILITIES ---
 
 // --- JWT Helper ---
 const generateToken = (id) => {
@@ -295,8 +365,6 @@ const meetingController = {
       res.status(500).json({ error: "Could not fetch meetings." });
     }
   },
-
-  // --- START: NEW CONTROLLER FUNCTION ---
   addOrCheckParticipant: async (req, res) => {
     const { meetingId } = req.params;
     const { email } = req.body;
@@ -307,7 +375,6 @@ const meetingController = {
     }
 
     try {
-      // 1. Find the meeting and verify the requestor is the creator
       const meeting = await prisma.meeting.findUnique({
         where: { id: meetingId },
       });
@@ -316,17 +383,15 @@ const meetingController = {
         return res.status(404).json({ error: "Meeting not found." });
       }
 
-      // Authorization check: Only allow the creator to add participants
       if (meeting.creatorId !== requestorId) {
         return res
           .status(403)
           .json({ error: "Only the meeting creator can add participants." });
       }
 
-      // 2. Find the user to be added by their email
       const userToAdd = await prisma.user.findUnique({
         where: { email },
-        select: { id: true }, // Only need the ID
+        select: { id: true },
       });
 
       if (!userToAdd) {
@@ -335,7 +400,6 @@ const meetingController = {
           .json({ error: "User with the provided email not found." });
       }
 
-      // 3. Check if the user is already a participant
       const existingParticipant = await prisma.participant.findUnique({
         where: {
           meetingId_userId: {
@@ -352,7 +416,6 @@ const meetingController = {
         });
       }
 
-      // 4. If not, add the new user as a participant
       await prisma.participant.create({
         data: {
           meetingId: meetingId,
@@ -369,7 +432,6 @@ const meetingController = {
       res.status(500).json({ error: "Could not add participant." });
     }
   },
-  // --- END: NEW CONTROLLER FUNCTION ---
 };
 
 const userController = {
@@ -392,6 +454,61 @@ const userController = {
     }
   },
 };
+
+// --- START: NEW CRYPTO CONTROLLER ---
+const cryptoController = {
+  testEncryption: (req, res) => {
+    const { text } = req.body;
+
+    if (!text) {
+      return res.status(400).json({ error: "The 'text' field is required." });
+    }
+
+    try {
+      // 1. Encrypt the plaintext
+      const encryptedData = encrypt(text);
+
+      // 2. Immediately decrypt it to verify
+      const decryptedText = decrypt(encryptedData);
+
+      // 3. Send back the results
+      res.status(200).json({
+        originalText: text,
+        encryptedData: encryptedData,
+        decryptedText: decryptedText,
+        verified: text === decryptedText,
+      });
+    } catch (error) {
+      console.error("Encryption/Decryption test failed:", error);
+      res
+        .status(500)
+        .json({ error: "An error occurred during the crypto test." });
+    }
+  },
+  // --- START: NEW DECRYPTION FUNCTION ---
+  testDecryption: (req, res) => {
+    const { iv, content, tag } = req.body;
+
+    if (!iv || !content || !tag) {
+      return res.status(400).json({
+        error: "The 'iv', 'content', and 'tag' fields are required.",
+      });
+    }
+
+    try {
+      const decryptedText = decrypt({ iv, content, tag });
+      res.status(200).json({ decryptedText: decryptedText });
+    } catch (error) {
+      console.error("Decryption failed:", error);
+      res.status(500).json({
+        error:
+          "Decryption failed. The data may be corrupt or the key/tag may be incorrect.",
+      });
+    }
+  },
+  // --- END: NEW DECRYPTION FUNCTION ---
+};
+// --- END: NEW CRYPTO CONTROLLER ---
 
 // --- Express App Setup & Routes ---
 const app = express();
@@ -416,18 +533,26 @@ app.use("/api/livekit", livekitRouter);
 const meetingRouter = express.Router();
 meetingRouter.post("/", protect, meetingController.createMeeting);
 meetingRouter.get("/", protect, meetingController.getAllMeetings);
-
 meetingRouter.post(
   "/:meetingId/participants",
   protect,
   meetingController.addOrCheckParticipant
 );
-
 app.use("/api/meetings", meetingRouter);
 
 const userRouter = express.Router();
 userRouter.get("/", protect, userController.getAllUsers);
 app.use("/api/users", userRouter);
 
+// --- START: NEW CRYPTO ROUTER ---
+const cryptoRouter = express.Router();
+cryptoRouter.post("/test", cryptoController.testEncryption);
+// --- START: NEW DECRYPTION ROUTE ---
+cryptoRouter.post("/decrypt", cryptoController.testDecryption);
+// --- END: NEW DECRYPTION ROUTE ---
+app.use("/api/crypto", cryptoRouter);
+// --- END: NEW CRYPTO ROUTER ---
+
+// --- Start Server ---
 const port = process.env.PORT || 4000;
-app.listen(port, () => console.log(`Server is running on port ${port}`));
+app.listen(port, () => console.log(`✅ Server is running on port ${port}`));
