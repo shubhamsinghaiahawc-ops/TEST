@@ -1,0 +1,43 @@
+﻿version: "3.8"
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: poc_db
+    environment:
+      POSTGRES_USER: livekit_user
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_DB: livekit1
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: poc_server
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://livekit_user:123456@db:5432/livekit1
+      - NODE_ENV=development
+    ports:
+      - "4000:4000"
+      - "3001:3001"
+    depends_on:
+      - db
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: poc_frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - server
+    restart: unless-stopped
+
+volumes:
+  db-data:
